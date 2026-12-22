@@ -71,7 +71,13 @@ let db=null,songs=[],lists=[],view=null,cur=null,queue=[],shuffle=false,repeat=0
 const req=r=>new Promise((ok,no)=>{r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
 const store=(n,m='readonly')=>db.transaction(n,m).objectStore(n);
 const warn=()=>$('msg').textContent='No se pudo guardar: la música se perderá al cerrar la página.';
-async function save(n,fn){try{await req(fn(store(n,'readwrite')))}catch(e){warn()}}
+// Espera a que termine la transacción: la falta de espacio se avisa hasta ese momento.
+async function save(n,fn){
+  try{
+    await new Promise((ok,no)=>{const t=db.transaction(n,'readwrite');fn(t.objectStore(n));t.oncomplete=ok;t.onerror=t.onabort=()=>no(t.error)});
+    return true;
+  }catch(e){warn();return false}
+}
 const saveLists=()=>save('meta',s=>s.put(lists,'lists'));
 
 // Portadas incrustadas en el archivo: MP3 (ID3), M4A (covr) y FLAC
@@ -133,16 +139,16 @@ async function init(){
 }
 
 $('file').onchange=async e=>{
-  const files=[...e.target.files];let n=0;
+  const files=[...e.target.files];let n=0,fallas=0;
   for(const f of files){
     const id=f.name+'|'+f.size;
     if(songs.some(s=>s.id===id))continue;
     const s={id,name:f.name.replace(/\.[^.]+$/,''),blob:f};
     songs.push(s);n++;
-    await save('songs',t=>t.put(s));
+    if(!await save('songs',t=>t.put(s)))fallas++;
   }
   e.target.value='';render();portadas();
-  if(db)$('msg').textContent=n===1?'1 canción importada':n+' canciones importadas';
+  if(db&&!fallas)$('msg').textContent=n===1?'1 canción importada':n+' canciones importadas';
 };
 
 const visible=()=>view===null?songs:lists[view].ids.map(i=>songs.find(s=>s.id===i)).filter(Boolean);
