@@ -4,7 +4,7 @@
 set -euo pipefail
 REPO=papuano07/mi-musica
 
-pkg install -y openjdk-17 gh openssl-tool
+pkg install -y openjdk-17 gh git openssl-tool
 termux-setup-storage || true
 sleep 5
 gh auth status >/dev/null 2>&1 || gh auth login --web --git-protocol https
