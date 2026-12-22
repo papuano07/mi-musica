@@ -5,7 +5,11 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
+import android.content.BroadcastReceiver;
+import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
+import android.media.AudioManager;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.media.MediaMetadata;
@@ -18,6 +22,22 @@ import android.os.IBinder;
 /** Mantiene viva la app para que la música siga con la pantalla apagada. */
 public class PlaybackService extends Service {
     static boolean running;
+    private static PlaybackService service;
+
+    // Al desconectar los audífonos se pausa, para que no suene por el altavoz.
+    private final BroadcastReceiver unplugged = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context c, Intent i) {
+            Headset.send("pause");
+        }
+    };
+
+    @Override
+    public void onCreate() {
+        super.onCreate();
+        service = this;
+        registerReceiver(unplugged, new IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY));
+    }
     private static boolean playing = true;
     private static MediaSession session;
 
@@ -38,6 +58,9 @@ public class PlaybackService extends Service {
             cover = BitmapFactory.decodeByteArray(bytes, 0, bytes.length, o);
         }
         applyMetadata();
+        if (service != null && session != null) {
+            service.getSystemService(NotificationManager.class).notify(1, service.buildNotification());
+        }
     }
 
     static void setProgress(long at, long total) {
@@ -50,7 +73,9 @@ public class PlaybackService extends Service {
     private static void applyMetadata() {
         if (session == null) return;
         MediaMetadata.Builder m = new MediaMetadata.Builder()
+                .putString(MediaMetadata.METADATA_KEY_MEDIA_ID, title)
                 .putString(MediaMetadata.METADATA_KEY_TITLE, title)
+                .putString(MediaMetadata.METADATA_KEY_ARTIST, "Mi Música")
                 .putLong(MediaMetadata.METADATA_KEY_DURATION, duration);
         if (cover != null) m.putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, cover);
         session.setMetadata(m.build());
@@ -90,18 +115,23 @@ public class PlaybackService extends Service {
         }
         NotificationManager nm = getSystemService(NotificationManager.class);
         nm.createNotificationChannel(new NotificationChannel("musica", "Música", NotificationManager.IMPORTANCE_LOW));
+        startForeground(1, buildNotification());
+        running = true;
+        return START_NOT_STICKY;
+    }
+
+    private Notification buildNotification() {
         PendingIntent open = PendingIntent.getActivity(this, 0,
                 new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
-        Notification n = new Notification.Builder(this, "musica")
+        return new Notification.Builder(this, "musica")
+                .setLargeIcon(cover)
                 .setSmallIcon(android.R.drawable.ic_media_play)
                 .setContentTitle(title)
                 .setContentText("Mi Música")
                 .setContentIntent(open)
                 .setStyle(new Notification.MediaStyle().setMediaSession(session.getSessionToken()))
+                .setOnlyAlertOnce(true)
                 .build();
-        startForeground(1, n);
-        running = true;
-        return START_NOT_STICKY;
     }
 
     @Override
@@ -112,6 +142,8 @@ public class PlaybackService extends Service {
     @Override
     public void onDestroy() {
         running = false;
+        service = null;
+        unregisterReceiver(unplugged);
         if (session != null) {
             session.release();
             session = null;

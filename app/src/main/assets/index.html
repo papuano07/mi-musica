@@ -142,7 +142,7 @@ $('file').onchange=async e=>{
     await save('songs',t=>t.put(s));
   }
   e.target.value='';render();portadas();
-  if(db)$('msg').textContent||($('msg').textContent=n+' canciones importadas');
+  if(db)$('msg').textContent=n===1?'1 canción importada':n+' canciones importadas';
 };
 
 const visible=()=>view===null?songs:lists[view].ids.map(i=>songs.find(s=>s.id===i)).filter(Boolean);
