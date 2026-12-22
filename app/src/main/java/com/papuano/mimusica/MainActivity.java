@@ -54,9 +54,14 @@ public class MainActivity extends Activity {
                 pending = cb;
                 Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
                 i.addCategory(Intent.CATEGORY_OPENABLE);
-                i.setType("*/*");
-                i.putExtra(Intent.EXTRA_MIME_TYPES, new String[] {"audio/*", "video/webm", "application/ogg"});
-                i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+                String[] accept = p.getAcceptTypes();
+                if (accept.length > 0 && accept[0].startsWith("image/")) {
+                    i.setType("image/*"); // fondo personalizado, sin permisos de almacenamiento
+                } else {
+                    i.setType("*/*");
+                    i.putExtra(Intent.EXTRA_MIME_TYPES, new String[] {"audio/*", "video/webm", "application/ogg"});
+                    i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+                }
                 try {
                     startActivityForResult(i, PICK);
                 } catch (ActivityNotFoundException e) {
@@ -127,7 +132,8 @@ public class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
-        moveTaskToBack(true); // La música sigue sonando
+        if (web.canGoBack()) web.goBack(); // cierra la pantalla completa o los ajustes
+        else moveTaskToBack(true); // La música sigue sonando
     }
 
     @Override
