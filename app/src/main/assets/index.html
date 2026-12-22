@@ -237,6 +237,15 @@ if('mediaSession'in navigator){
     try{navigator.mediaSession.setActionHandler(a,f)}catch(e){}
 }
 audio.addEventListener('play',()=>window.Android&&Android.playing());
+audio.addEventListener('pause',()=>window.Android&&Android.paused());
+// Órdenes de los audífonos y de la notificación
+function control(c){
+  if(c==='toggle')$('play').onclick();
+  else if(c==='play'){if(cur)play();else next()}
+  else if(c==='pause')audio.pause();
+  else if(c==='next')next();
+  else if(c==='prev'){audio.currentTime=0;prev()}
+}
 init();
 </script>
 </body>

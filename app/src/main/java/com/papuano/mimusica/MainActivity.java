@@ -6,6 +6,7 @@ import android.content.Intent;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.view.KeyEvent;
 import android.webkit.JavascriptInterface;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
@@ -69,13 +70,25 @@ public class MainActivity extends Activity {
         if (Build.VERSION.SDK_INT >= 33) {
             requestPermissions(new String[] {"android.permission.POST_NOTIFICATIONS"}, 2);
         }
+        Headset.player = c -> web.evaluateJavascript("control('" + c + "')", null);
         web.loadUrl("https://app.local/");
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent e) {
+        return Headset.handle(this, e) || super.dispatchKeyEvent(e);
     }
 
     private class Bridge {
         @JavascriptInterface
+        public void paused() {
+            runOnUiThread(() -> PlaybackService.setPlaying(false));
+        }
+
+        @JavascriptInterface
         public void playing() {
             runOnUiThread(() -> {
+                PlaybackService.setPlaying(true);
                 if (PlaybackService.running) return;
                 try {
                     startForegroundService(new Intent(MainActivity.this, PlaybackService.class));
@@ -109,6 +122,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        Headset.player = null;
         stopService(new Intent(this, PlaybackService.class));
         web.destroy();
         super.onDestroy();
