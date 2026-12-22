@@ -116,6 +116,7 @@ async function portadas(){
   leyendo=false;
 }
 function ahora(s){
+  avisar(s);
   $('now').replaceChildren(caja(s),el('span',s.name));
   if('mediaSession'in navigator)navigator.mediaSession.metadata=new MediaMetadata({title:s.name,artwork:arte(s)?[{src:arte(s),type:s.art.type}]:[]});
 }
@@ -238,6 +239,15 @@ if('mediaSession'in navigator){
 }
 audio.addEventListener('play',()=>window.Android&&Android.playing());
 audio.addEventListener('pause',()=>window.Android&&Android.paused());
+// Datos para el reproductor de la barra de notificaciones
+async function avisar(s){
+  if(!window.Android)return;
+  let art='';
+  if(s.art)art=await new Promise(ok=>{const r=new FileReader();r.onload=()=>ok(r.result.split(',')[1]);r.onerror=()=>ok('');r.readAsDataURL(s.art)});
+  if(cur===s.id)Android.song(s.name,art);
+}
+const posicion=()=>window.Android&&Android.progress(Math.round((audio.currentTime||0)*1000),isFinite(audio.duration)?Math.round(audio.duration*1000):0);
+for(const e of['loadedmetadata','playing','pause','seeked'])audio.addEventListener(e,posicion);
 // Órdenes de los audífonos y de la notificación
 function control(c){
   if(c==='toggle')$('play').onclick();
@@ -245,6 +255,7 @@ function control(c){
   else if(c==='pause')audio.pause();
   else if(c==='next')next();
   else if(c==='prev'){audio.currentTime=0;prev()}
+  else if(c.startsWith('seek:'))audio.currentTime=c.slice(5)/1000;
 }
 init();
 </script>

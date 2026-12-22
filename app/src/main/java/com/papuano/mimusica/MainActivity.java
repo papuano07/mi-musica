@@ -81,6 +81,16 @@ public class MainActivity extends Activity {
 
     private class Bridge {
         @JavascriptInterface
+        public void song(String name, String art) {
+            runOnUiThread(() -> PlaybackService.setSong(name, art));
+        }
+
+        @JavascriptInterface
+        public void progress(double at, double total) {
+            runOnUiThread(() -> PlaybackService.setProgress((long) at, (long) total));
+        }
+
+        @JavascriptInterface
         public void paused() {
             runOnUiThread(() -> PlaybackService.setPlaying(false));
         }

@@ -6,6 +6,10 @@ import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Intent;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.media.MediaMetadata;
+import android.util.Base64;
 import android.media.session.MediaSession;
 import android.media.session.PlaybackState;
 import android.view.KeyEvent;
@@ -17,15 +21,50 @@ public class PlaybackService extends Service {
     private static boolean playing = true;
     private static MediaSession session;
 
+    private static String title = "Mi Música";
+    private static Bitmap cover;
+    private static long position, duration;
+
+    static void setSong(String name, String art) {
+        title = name;
+        cover = null;
+        if (!art.isEmpty()) {
+            byte[] bytes = Base64.decode(art, Base64.DEFAULT);
+            BitmapFactory.Options o = new BitmapFactory.Options();
+            o.inJustDecodeBounds = true;
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.length, o);
+            o.inSampleSize = Math.max(1, Math.max(o.outWidth, o.outHeight) / 512);
+            o.inJustDecodeBounds = false;
+            cover = BitmapFactory.decodeByteArray(bytes, 0, bytes.length, o);
+        }
+        applyMetadata();
+    }
+
+    static void setProgress(long at, long total) {
+        position = at;
+        duration = total;
+        applyMetadata();
+        setPlaying(playing);
+    }
+
+    private static void applyMetadata() {
+        if (session == null) return;
+        MediaMetadata.Builder m = new MediaMetadata.Builder()
+                .putString(MediaMetadata.METADATA_KEY_TITLE, title)
+                .putLong(MediaMetadata.METADATA_KEY_DURATION, duration);
+        if (cover != null) m.putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, cover);
+        session.setMetadata(m.build());
+    }
+
     static void setPlaying(boolean value) {
         playing = value;
         if (session == null) return;
         session.setPlaybackState(new PlaybackState.Builder()
                 .setActions(PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE
                         | PlaybackState.ACTION_PLAY_PAUSE | PlaybackState.ACTION_SKIP_TO_NEXT
-                        | PlaybackState.ACTION_SKIP_TO_PREVIOUS)
+                        | PlaybackState.ACTION_SKIP_TO_PREVIOUS | PlaybackState.ACTION_SEEK_TO)
                 .setState(playing ? PlaybackState.STATE_PLAYING : PlaybackState.STATE_PAUSED,
-                        PlaybackState.PLAYBACK_POSITION_UNKNOWN, 1f)
+                        position, playing ? 1f : 0f)
                 .build());
     }
 
@@ -39,12 +78,14 @@ public class PlaybackService extends Service {
                     KeyEvent e = i.getParcelableExtra(Intent.EXTRA_KEY_EVENT);
                     return e != null && Headset.handle(PlaybackService.this, e);
                 }
+                @Override public void onSeekTo(long ms) { Headset.send("seek:" + ms); }
                 @Override public void onPlay() { Headset.send("play"); }
                 @Override public void onPause() { Headset.send("pause"); }
                 @Override public void onSkipToNext() { Headset.send("next"); }
                 @Override public void onSkipToPrevious() { Headset.send("prev"); }
             });
             session.setActive(true);
+            applyMetadata();
             setPlaying(playing);
         }
         NotificationManager nm = getSystemService(NotificationManager.class);
@@ -53,8 +94,8 @@ public class PlaybackService extends Service {
                 new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
         Notification n = new Notification.Builder(this, "musica")
                 .setSmallIcon(android.R.drawable.ic_media_play)
-                .setContentTitle("Mi Música")
-                .setContentText("Toca para volver a la app")
+                .setContentTitle(title)
+                .setContentText("Mi Música")
                 .setContentIntent(open)
                 .setStyle(new Notification.MediaStyle().setMediaSession(session.getSessionToken()))
                 .build();
