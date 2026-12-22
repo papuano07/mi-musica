@@ -118,6 +118,7 @@ body.anim.full #full,body.anim.ajustes #ajustes{animation:entra .25s ease}
 #ajustes h3{margin:20px 0 8px}
 #ajustes label.op{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:12px}
 #ajustes input[type=range]{accent-color:var(--ac);flex:1}
+#ajustes output{width:52px;text-align:right;color:var(--mu)}
 #ajustes input[type=checkbox]{width:22px;height:22px;accent-color:var(--ac)}
 .colores{display:flex;gap:12px}
 .colores button{width:40px;height:40px;padding:0;border:3px solid transparent}
@@ -148,6 +149,12 @@ body.anim.full #full,body.anim.ajustes #ajustes{animation:entra .25s ease}
 <label class="op">Opacidad <input type="range" id="opac" min="10" max="100"></label>
 <label class="op">Capa oscura <input type="checkbox" id="capa"></label>
 <label class="op">Imagen <select id="ajuste"><option value="cover">Cubrir pantalla</option><option value="contain">Ajustar imagen</option><option value="center">Centrar</option></select></label>
+<h3>Ecualizador</h3>
+<label class="op">Activar <input type="checkbox" id="eqon"></label>
+<label class="op">Graves <input type="range" class="eq" min="-12" max="12" step="1" aria-label="Graves"><output></output></label>
+<label class="op">Medios <input type="range" class="eq" min="-12" max="12" step="1" aria-label="Medios"><output></output></label>
+<label class="op">Agudos <input type="range" class="eq" min="-12" max="12" step="1" aria-label="Agudos"><output></output></label>
+<div class="botones"><button id="eqcero">Restablecer</button></div>
 <h3>Estadísticas</h3>
 <div id="stats"></div>
 </section>
@@ -467,7 +474,7 @@ function menu(s){
 }
 $('dellist').onclick=()=>open('¿Eliminar la lista «'+lists[view].name+'»?',[el('button','Sí, eliminar',()=>{lists.splice(view,1);view=null;saveLists();$('dlg').close();render()},'pri')]);
 
-const play=()=>audio.play().catch(()=>$('msg').textContent='No se pudo reproducir. Toca ▶ o prueba otro archivo.');
+const play=()=>(prepararEq(),audio.play()).catch(()=>$('msg').textContent='No se pudo reproducir. Toca ▶ o prueba otro archivo.');
 function load(id){
   const s=songs.find(x=>x.id===id);if(!s)return;
   cur=id;nuevaEscucha();if(url)URL.revokeObjectURL(url);
@@ -605,7 +612,7 @@ $('fclose').onclick=$('aclose').onclick=cerrar;
 $('fqueue').onclick=verCola;
 
 // ----- Personalización -----
-const cfg={ac:'#ffb454',trans:true,op:60,dark:true,fit:'cover'};
+const cfg={ac:'#ffb454',trans:true,op:60,dark:true,fit:'cover',eq:{on:false,g:[0,0,0]}};
 let fondo=null,nuevo=null,urlFondo=null,urlNuevo=null;
 const guardarCfg=()=>save('meta',s=>s.put(cfg,'cfg'));
 function pintarImagen(div,f,u){
@@ -627,7 +634,7 @@ function aplicarAjustes(){
     const b=el('button','',()=>{cfg.ac=c;guardarCfg();aplicarAjustes()},cfg.ac===c?'on':'');
     b.style.background=c;b.setAttribute('aria-label',['Ámbar','Verde','Azul','Rosa','Morado'][i]);return b;
   }));
-  pintarVista();
+  pintarVista();pintarEq();
 }
 function pintarVista(){
   pintarImagen($('vimg'),nuevo||fondo,nuevo?urlNuevo:urlFondo);
@@ -672,6 +679,40 @@ $('capa').onchange=e=>{cfg.dark=e.target.checked;guardarCfg();aplicarAjustes()};
 $('ajuste').onchange=e=>{cfg.fit=e.target.value;guardarCfg();aplicarAjustes()};
 $('opac').oninput=e=>{cfg.op=+e.target.value;pintarImagen($('bg'),fondo,urlFondo);pintarVista()};
 $('opac').onchange=guardarCfg;
+
+// ----- Ecualizador (Web Audio) -----
+// La cadena de audio solo se crea si el usuario lo activa; apagado, la reproducción no cambia.
+let actx=null,entrada,filtros,previo;
+function prepararEq(){
+  if(!actx){
+    if(!cfg.eq.on)return;
+    try{
+      actx=new(window.AudioContext||window.webkitAudioContext)({latencyHint:'playback'});
+      entrada=actx.createMediaElementSource(audio);
+      previo=actx.createGain();
+      filtros=[['lowshelf',200],['peaking',1000],['highshelf',4000]].map(([tipo,f])=>{
+        const n=actx.createBiquadFilter();n.type=tipo;n.frequency.value=f;n.Q.value=.8;return n;
+      });
+      previo.connect(filtros[0]);filtros[0].connect(filtros[1]);filtros[1].connect(filtros[2]);filtros[2].connect(actx.destination);
+      conectarEq();
+    }catch(e){actx=null;cfg.eq.on=false;$('msg').textContent='Este teléfono no permite usar el ecualizador.';return}
+  }
+  if(actx.state!=='running')actx.resume().catch(()=>{});
+}
+function conectarEq(){
+  entrada.disconnect();
+  entrada.connect(cfg.eq.on?previo:actx.destination);
+  filtros.forEach((n,i)=>n.gain.value=cfg.eq.g[i]);
+  previo.gain.value=Math.pow(10,-Math.max(0,...cfg.eq.g)/20); // baja el nivel para no distorsionar
+}
+function pintarEq(){
+  $('eqon').checked=cfg.eq.on;
+  document.querySelectorAll('.eq').forEach((r,i)=>{r.value=cfg.eq.g[i];r.disabled=!cfg.eq.on;r.nextElementSibling.textContent=(cfg.eq.g[i]>0?'+':'')+cfg.eq.g[i]+' dB'});
+}
+function cambiarEq(){prepararEq();if(actx)conectarEq();pintarEq()}
+$('eqon').onchange=e=>{cfg.eq.on=e.target.checked;cambiarEq();guardarCfg()};
+document.querySelectorAll('.eq').forEach((r,i)=>{r.oninput=()=>{cfg.eq.g[i]=+r.value;cambiarEq()};r.onchange=guardarCfg});
+$('eqcero').onclick=()=>{cfg.eq.g=[0,0,0];cambiarEq();guardarCfg()};
 
 // ----- Estadísticas (solo en el teléfono) -----
 const st={total:0,plays:{},recent:[]};
