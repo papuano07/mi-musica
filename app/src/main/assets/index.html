@@ -236,6 +236,98 @@ function etiquetas(u){
   }
   return r;
 }
+// ----- OGG/OPUS, WAV y WEBM -----
+const ascii=(u,i,t)=>[...t].every((c,j)=>u[i+j]===c.charCodeAt(0));
+const utf=(u,a,b)=>new TextDecoder().decode(u.subarray(a,b)).split('\0')[0].trim();
+const imagenDe=d=>new Blob([d],{type:d[0]===0x89?'image/png':'image/jpeg'});
+// OGG: el segundo paquete trae los comentarios y puede ocupar varias páginas.
+function ogg(u,r){
+  let i=0,paquete=0,partes=[];
+  while(i+27<u.length&&ascii(u,i,'OggS')&&paquete<2){
+    const n=u[i+26];let p=i+27+n;
+    for(let k=0;k<n&&paquete<2;k++){
+      const l=u[i+27+k];
+      if(paquete===1)partes.push(u.subarray(p,p+l));
+      p+=l;if(l<255)paquete++;
+    }
+    i=p;
+  }
+  const c=new Uint8Array(partes.reduce((a,x)=>a+x.length,0));let o=0;
+  for(const x of partes){c.set(x,o);o+=x.length}
+  const le=i=>(c[i]|c[i+1]<<8|c[i+2]<<16|c[i+3]<<24)>>>0;
+  let q=ascii(c,0,'OpusTags')?8:ascii(c,1,'vorbis')?7:0;if(!q)return r;
+  q+=4+le(q);let total=le(q);q+=4;
+  while(total-->0&&q+4<=c.length){
+    const l=le(q),t=utf(c,q+4,q+4+l),eq=t.indexOf('='),k=t.slice(0,eq).toUpperCase(),v=t.slice(eq+1);
+    const campo={TITLE:'title',ARTIST:'artist',ALBUM:'album'}[k];
+    if(campo&&v&&!r[campo])r[campo]=v;
+    if(k==='METADATA_BLOCK_PICTURE'&&!r.art)try{
+      const d=Uint8Array.from(atob(v),x=>x.charCodeAt(0)),dv=new DataView(d.buffer);
+      let a=8+dv.getUint32(4);a+=4+dv.getUint32(a)+16;
+      r.art=imagenDe(d.subarray(a+4,a+4+dv.getUint32(a)));
+    }catch(e){}
+    q+=4+l;
+  }
+  return r;
+}
+function wav(u,r){
+  const le=i=>(u[i]|u[i+1]<<8|u[i+2]<<16|u[i+3]<<24)>>>0;
+  for(let i=12;i+8<=u.length;){
+    const l=le(i+4),fin=Math.min(u.length,i+8+l);
+    if(ascii(u,i,'LIST')&&ascii(u,i+8,'INFO'))for(let j=i+12;j+8<=fin;){
+      const m=le(j+4),k=ascii(u,j,'INAM')?'title':ascii(u,j,'IART')?'artist':ascii(u,j,'IPRD')?'album':null;
+      if(k&&!r[k]){const v=utf(u,j+8,j+8+m);if(v)r[k]=v}
+      j+=8+m+(m&1);
+    }
+    if(ascii(u,i,'id3 ')||ascii(u,i,'ID3 ')){
+      const x=u.subarray(i+8,fin);Object.assign(r,etiquetas(x));
+      const a=portada(x);if(a)r.art=a;
+    }
+    i+=8+l+(l&1);
+  }
+  return r;
+}
+// WEBM/Matroska: recorre los elementos de título, etiquetas y adjuntos.
+function webm(u,r){
+  const num=(i,conMarca)=>{
+    const b=u[i];let n=1,m=128;while(n<=8&&!(b&m)){n++;m>>=1}
+    let v=conMarca?b:b&(m-1),lleno=!conMarca&&v===m-1;
+    for(let k=1;k<n;k++){v=v*256+u[i+k];if(u[i+k]!==255)lleno=false}
+    return[v,n,lleno];
+  };
+  const dentro=new Set([0x18538067,0x1549A966,0x1254C367,0x7373,0x1941A469]);
+  let adjuntoTipo='';
+  const lee=(a,b)=>{
+    for(let i=a;i+2<=b;){
+      const[id,n1]=num(i,true),[len,n2,desconocido]=num(i+n1,false),ini=i+n1+n2,fin=desconocido?b:Math.min(b,ini+len);
+      if(n1>4||n2>8||fin<ini)break;
+      if(dentro.has(id))lee(ini,fin);
+      else if(id===0x7BA9&&!r.title){const v=utf(u,ini,fin);if(v)r.title=v}
+      else if(id===0x67C8){
+        let nombre='',valor='';
+        for(let j=ini;j+2<=fin;){
+          const[h,x]=num(j,true),[l,y]=num(j+x,false),d=j+x+y;
+          if(h===0x45A3)nombre=utf(u,d,d+l).toUpperCase();
+          if(h===0x4487)valor=utf(u,d,d+l);
+          j=d+l;
+        }
+        const k={TITLE:'title',ARTIST:'artist',ALBUM:'album'}[nombre];
+        if(k&&valor)r[k]=valor;
+      }else if(id===0x61A7){adjuntoTipo='';lee(ini,fin)}
+      else if(id===0x4660)adjuntoTipo=utf(u,ini,fin);
+      else if(id===0x465C&&adjuntoTipo.startsWith('image/')&&!r.art)r.art=imagenDe(u.slice(ini,fin));
+      i=fin;
+    }
+  };
+  lee(0,u.length);
+  return r;
+}
+// Devuelve {title,artist,album} y art para cualquier formato.
+function leer(u){
+  const r=ascii(u,0,'OggS')?ogg(u,{}):ascii(u,0,'RIFF')?wav(u,{}):ascii(u,0,'\x1a\x45\xdf\xa3')?webm(u,{}):null;
+  if(!r)return{tags:etiquetas(u),art:portada(u)};
+  const{art=null,...tags}=r;return{tags,art};
+}
 const titulo=s=>s.tags?.title||s.name;
 const detalle=s=>[s.tags?.artist,s.tags?.album].filter(Boolean).join(' · ');
 function datos(s){const d=el('span','',null,'info');d.append(el('span',titulo(s)));if(detalle(s))d.append(el('small',detalle(s)));return d}
@@ -246,11 +338,11 @@ let leyendo=false;
 async function portadas(){
   if(leyendo)return;leyendo=true;
   let s,hechas=0;
-  while((s=songs.find(x=>x.art===undefined||x.tags===undefined))){
-    let u=null;
-    try{u=new Uint8Array(await s.blob.arrayBuffer())}catch(e){}
-    if(s.art===undefined){try{s.art=u?portada(u):null}catch(e){s.art=null}}
-    if(s.tags===undefined){try{s.tags=u?etiquetas(u):{}}catch(e){s.tags={}}}
+  // v: versión del lector; las canciones importadas antes se vuelven a leer una vez.
+  while((s=songs.find(x=>x.v!==2))){
+    let r={tags:{},art:null};
+    try{r=leer(new Uint8Array(await s.blob.arrayBuffer()))}catch(e){}
+    s.tags=r.tags;s.art=r.art||s.art||null;s.v=2;
     if(!songs.includes(s))continue;
     if(db)await save('songs',t=>t.put(s));
     if(cur===s.id&&(s.art||s.tags.title||detalle(s)))ahora(s);

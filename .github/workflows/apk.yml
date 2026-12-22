@@ -32,11 +32,11 @@ jobs:
             echo "$KEYSTORE_BASE64" | base64 -d > "$file"
             echo "estable=si" >> "$GITHUB_OUTPUT"
           else
-            # Sin secretos: se compila con una clave desechable, solo para comprobar. No se publica.
+            # Sin secretos: firma temporal. Para instalar cada versión hay que desinstalar la anterior.
             keytool -genkeypair -keystore "$file" -storetype PKCS12 -storepass prueba123 -keypass prueba123 \
               -alias prueba -keyalg RSA -keysize 2048 -validity 1 -dname CN=Prueba
             { echo KEYSTORE_PASSWORD=prueba123; echo KEY_ALIAS=prueba; echo KEY_PASSWORD=prueba123; } >> "$GITHUB_ENV"
-            echo "::warning::Faltan los secretos de firma. No se publicó ningún APK."
+            echo "::warning::Sin secretos de firma: el APK usa una firma temporal."
           fi
           echo "KEYSTORE_FILE=$file" >> "$GITHUB_ENV"
 
@@ -48,9 +48,9 @@ jobs:
           "$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs MiMusica.apk | tee firma.txt
 
       - name: Publicar descarga
-        if: steps.firma.outputs.estable == 'si'
         env:
           GH_TOKEN: ${{ github.token }}
+          ESTABLE: ${{ steps.firma.outputs.estable }}
         run: |
           gh release create "v${{ github.run_number }}" MiMusica.apk --title "Mi Música 1.${{ github.run_number }}" \
-            --notes "APK con firma estable. $(grep -m1 'SHA-256' firma.txt)"
+            --notes "$([ "$ESTABLE" = si ] && echo 'APK con firma estable.' || echo 'Firma temporal: desinstala la versión anterior antes de instalar.')"
