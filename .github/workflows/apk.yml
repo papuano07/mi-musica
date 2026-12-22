@@ -2,6 +2,7 @@ name: Crear APK
 on:
   push:
     branches: [main]
+    paths-ignore: ['online/**', '.github/workflows/online.yml']
   workflow_dispatch:
 permissions:
   contents: write
