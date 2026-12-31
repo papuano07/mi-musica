@@ -86,8 +86,21 @@ public class MainActivity extends Activity {
 
     private class Bridge {
         @JavascriptInterface
-        public void song(String name, String art) {
-            runOnUiThread(() -> PlaybackService.setSong(name, art));
+        public void song(String name, String artist, String art) {
+            runOnUiThread(() -> PlaybackService.setSong(name, artist, art));
+        }
+
+        // Abre la búsqueda de la canción en Spotify (o en el navegador si no está instalado).
+        @JavascriptInterface
+        public void spotify(String query) {
+            runOnUiThread(() -> {
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW,
+                            Uri.parse("https://open.spotify.com/search/" + Uri.encode(query))));
+                } catch (ActivityNotFoundException e) {
+                    // No hay ninguna app que abra enlaces.
+                }
+            });
         }
 
         @JavascriptInterface

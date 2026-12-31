@@ -42,11 +42,13 @@ public class PlaybackService extends Service {
     private static MediaSession session;
 
     private static String title = "Mi Música";
+    private static String artist = "Mi Música";
     private static Bitmap cover;
     private static long position, duration;
 
-    static void setSong(String name, String art) {
+    static void setSong(String name, String by, String art) {
         title = name;
+        artist = by.isEmpty() ? "Mi Música" : by;
         cover = null;
         if (!art.isEmpty()) {
             byte[] bytes = Base64.decode(art, Base64.DEFAULT);
@@ -75,7 +77,7 @@ public class PlaybackService extends Service {
         MediaMetadata.Builder m = new MediaMetadata.Builder()
                 .putString(MediaMetadata.METADATA_KEY_MEDIA_ID, title)
                 .putString(MediaMetadata.METADATA_KEY_TITLE, title)
-                .putString(MediaMetadata.METADATA_KEY_ARTIST, "Mi Música")
+                .putString(MediaMetadata.METADATA_KEY_ARTIST, artist)
                 .putLong(MediaMetadata.METADATA_KEY_DURATION, duration);
         if (cover != null) m.putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, cover);
         session.setMetadata(m.build());
@@ -127,7 +129,7 @@ public class PlaybackService extends Service {
                 .setLargeIcon(cover)
                 .setSmallIcon(android.R.drawable.ic_media_play)
                 .setContentTitle(title)
-                .setContentText("Mi Música")
+                .setContentText(artist)
                 .setContentIntent(open)
                 .setStyle(new Notification.MediaStyle().setMediaSession(session.getSessionToken()))
                 .setOnlyAlertOnce(true)
